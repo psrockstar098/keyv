@@ -20,6 +20,9 @@ const out = join(outDir, "beat.node");
 const zig = process.env.ZIG ?? "zig";
 const source = join(root, "native", "beat_kv.zig");
 const targetArgs = target ? ["-target", target] : [];
+// Ship baseline code. Native code from a build host can use instructions
+// that a user CPU does not have and can stop the process with SIGILL.
+const cpuArgs = ["-mcpu=baseline"];
 
 // Node-API symbols come from the host process at load time.
 // Linux resolves them with no link help. macOS needs dynamic
@@ -52,7 +55,7 @@ if (platformArch.startsWith("darwin-")) {
 	const object = join(work, "beat_kv.o");
 	execFileSync(
 		zig,
-		["build-obj", source, "-fPIC", "-O", "ReleaseFast", "-lc", ...targetArgs, `-femit-bin=${object}`],
+		["build-obj", source, "-fPIC", "-O", "ReleaseFast", "-lc", ...targetArgs, ...cpuArgs, `-femit-bin=${object}`],
 		{ stdio: "inherit" },
 	);
 	execFileSync(
@@ -80,6 +83,7 @@ if (platformArch.startsWith("darwin-")) {
 			"-lc",
 			"-fstrip",
 			...targetArgs,
+			...cpuArgs,
 			lib,
 			`-femit-bin=${out}`,
 		],
@@ -98,6 +102,7 @@ if (platformArch.startsWith("darwin-")) {
 			"-lc",
 			"-fstrip",
 			...targetArgs,
+			...cpuArgs,
 			`-femit-bin=${out}`,
 		],
 		{ stdio: "inherit" },
