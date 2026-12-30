@@ -1,9 +1,8 @@
 // Big-number benchmark: embedded @keyv/beat vs raw native vs JS Map.
 // Both baselines run every shape: sequential, batch-256, burst, and
 // changing-value writes. Run: bun benchmark/combined.ts (or pnpm benchmark)
-import Keyv from "keyv";
-import KeyvBeat from "../src/index.js";
-import { loadNative } from "../src/native.js";
+import Keyv, { KeyvBeat } from "../src/index.js";
+import { loadNative } from "../src/adapters/beat/native.js";
 
 const OPS = Number(process.env.OPS ?? 200_000);
 const KEYS = Number(process.env.KEYS ?? 100_000);

@@ -3,7 +3,7 @@
 // share one engine through its numeric handle.
 // Usage: tsx benchmark/workers.ts
 import { Worker } from "node:worker_threads";
-import { loadNative } from "../src/native.js";
+import { loadNative } from "../src/adapters/beat/native.js";
 
 const WORKERS = Number(process.env.WORKERS ?? 4);
 const OPS_PER_WORKER = Number(process.env.OPS ?? 200_000);

@@ -1,7 +1,6 @@
 // Isolated 1M-key scale: run once per store in a fresh process.
 // Usage: tsx benchmark/scale.ts map|beat
-import Keyv from "keyv";
-import KeyvBeat from "../src/index.js";
+import Keyv, { KeyvBeat } from "../src/index.js";
 
 const KEYS = Number(process.env.KEYS ?? 1_000_000);
 const OPS = Number(process.env.OPS ?? 200_000);

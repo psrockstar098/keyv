@@ -529,21 +529,6 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(@vitest/coverage-v8@5.1.2)(happy-dom@21.0.4)(vite@7.3.8(@types/node@24.19.2)(jiti@2.7.0)(terser@5.37.0)(tsx@4.23.15))
 
-  storage/beat:
-    dependencies:
-      hookified:
-        specifier: ^3.2.0
-        version: 3.2.0
-      keyv:
-        specifier: workspace:^
-        version: link:../../core/keyv
-    devDependencies:
-      '@keyv/test-suite':
-        specifier: workspace:^
-        version: link:../../core/test-suite
-      tsd:
-        specifier: ^0.33.0
-        version: 0.33.0
 
   storage/cloudflare-kv:
     dependencies:

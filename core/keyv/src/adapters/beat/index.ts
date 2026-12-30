@@ -1,11 +1,7 @@
 import { Hookified } from "hookified";
-import Keyv, {
-	type KeyvStorageAdapter,
-	type KeyvStorageCapability,
-	type KeyvStorageEntry,
-	type KeyvStorageGetResult,
-	keyvStorageCapability,
-} from "keyv";
+import { type KeyvStorageCapability, keyvStorageCapability } from "../../capabilities.js";
+import type { KeyvStorageAdapter, KeyvStorageGetResult } from "../../types/adapters.js";
+import type { KeyvStorageEntry } from "../../types/keyv.js";
 import { type BeatKind, type BeatNative, loadNative } from "./native.js";
 import { BeatRemote } from "./remote.js";
 import type { BeatClientLike, KeyvBeatOptions, KeyvBeatStats } from "./types.js";
@@ -37,19 +33,19 @@ function isClientLike(value: unknown): value is BeatClientLike {
 
 function assertClientLike(value: unknown): void {
 	if (!isClientLike(value)) {
-		throw new TypeError(`@keyv/beat: client must implement ${clientMethods.join(", ")}`);
+		throw new TypeError(`keyv: client must implement ${clientMethods.join(", ")}`);
 	}
 }
 
 function parseUri(uri: string): { host?: string; port?: number } {
 	if (typeof uri !== "string" || /\s/.test(uri)) {
-		throw new TypeError(`@keyv/beat: bad address ${String(uri)}`);
+		throw new TypeError(`keyv: bad address ${String(uri)}`);
 	}
 
 	// Drop the scheme and any path, query, or fragment.
 	const address = uri.replace(/^beat:\/\//i, "").split(/[/?#]/, 1)[0];
 	if (address.includes("@")) {
-		throw new TypeError(`@keyv/beat: bad address ${uri}`);
+		throw new TypeError(`keyv: bad address ${uri}`);
 	}
 	let host = address;
 	let port: number | undefined;
@@ -58,7 +54,7 @@ function parseUri(uri: string): { host?: string; port?: number } {
 		// client is the bare IPv6 address, without brackets.
 		const close = address.indexOf("]");
 		if (close < 0) {
-			throw new TypeError(`@keyv/beat: bad address ${uri}`);
+			throw new TypeError(`keyv: bad address ${uri}`);
 		}
 
 		host = address.slice(1, close);
@@ -66,7 +62,7 @@ function parseUri(uri: string): { host?: string; port?: number } {
 		if (rest.startsWith(":")) {
 			port = Number(rest.slice(1));
 		} else if (rest !== "") {
-			throw new TypeError(`@keyv/beat: bad address ${uri}`);
+			throw new TypeError(`keyv: bad address ${uri}`);
 		}
 	} else if ((address.match(/:/g) ?? []).length === 1) {
 		const colon = address.indexOf(":");
@@ -76,11 +72,11 @@ function parseUri(uri: string): { host?: string; port?: number } {
 	// A bare IPv6 address has many colons and no port part.
 
 	if (!host) {
-		throw new TypeError(`@keyv/beat: bad address ${uri}`);
+		throw new TypeError(`keyv: bad address ${uri}`);
 	}
 
 	if (port !== undefined && (!Number.isInteger(port) || port < 1 || port > 65_535)) {
-		throw new TypeError(`@keyv/beat: bad port in address ${uri}`);
+		throw new TypeError(`keyv: bad port in address ${uri}`);
 	}
 
 	return port === undefined ? { host } : { host, port };
@@ -104,7 +100,7 @@ function nativeExpires(expires: number | undefined): number {
 /** Reject a string that UTF-8 storage cannot hold exact. */
 function assertWellFormed(text: string, what: string): void {
 	if (!text.isWellFormed()) {
-		throw new TypeError(`@keyv/beat: ${what} has a lone surrogate and cannot store exact`);
+		throw new TypeError(`keyv: ${what} has a lone surrogate and cannot store exact`);
 	}
 }
 
@@ -118,9 +114,8 @@ function assertWellFormed(text: string, what: string): void {
  * @example
  * ```ts
  * import Keyv from "keyv";
- * import KeyvBeat from "@keyv/beat";
- *
- * const keyv = new Keyv({ store: new KeyvBeat() });
+ *  *
+ * const keyv = new Keyv(); // embedded BEAT by default
  * const shared = new Keyv({ store: new KeyvBeat("beat://127.0.0.1:5555") });
  * ```
  */
@@ -175,11 +170,11 @@ export class KeyvBeat extends Hookified implements KeyvStorageAdapter {
 		}
 
 		if (merged.namespace !== undefined && typeof merged.namespace !== "string") {
-			throw new TypeError("@keyv/beat: namespace must be a string");
+			throw new TypeError("keyv: namespace must be a string");
 		}
 
 		if (merged.embedded !== undefined && typeof merged.embedded !== "boolean") {
-			throw new TypeError("@keyv/beat: embedded must be a boolean");
+			throw new TypeError("keyv: embedded must be a boolean");
 		}
 
 		if (merged.client !== undefined) {
@@ -187,7 +182,7 @@ export class KeyvBeat extends Hookified implements KeyvStorageAdapter {
 		}
 
 		if (merged.createClient !== undefined && typeof merged.createClient !== "function") {
-			throw new TypeError("@keyv/beat: createClient must be a function");
+			throw new TypeError("keyv: createClient must be a function");
 		}
 
 		if (
@@ -196,17 +191,17 @@ export class KeyvBeat extends Hookified implements KeyvStorageAdapter {
 				typeof merged.connectOptions !== "object" ||
 				Array.isArray(merged.connectOptions))
 		) {
-			throw new TypeError("@keyv/beat: connectOptions must be an object");
+			throw new TypeError("keyv: connectOptions must be an object");
 		}
 
 		if (merged.nativePath !== undefined && typeof merged.nativePath !== "string") {
-			throw new TypeError("@keyv/beat: nativePath must be a string");
+			throw new TypeError("keyv: nativePath must be a string");
 		}
 
 		this._namespace = merged.namespace;
 		if (merged.namespaceSeparator !== undefined) {
 			if (typeof merged.namespaceSeparator !== "string" || merged.namespaceSeparator === "") {
-				throw new TypeError("@keyv/beat: namespaceSeparator must not be empty");
+				throw new TypeError("keyv: namespaceSeparator must not be empty");
 			}
 
 			this._namespaceSeparator = merged.namespaceSeparator;
@@ -216,7 +211,7 @@ export class KeyvBeat extends Hookified implements KeyvStorageAdapter {
 		this._throwOnErrors = merged.throwOnErrors ?? true;
 		this._clearExpiredInterval = merged.clearExpiredInterval ?? 0;
 		if (!Number.isFinite(this._clearExpiredInterval) || this._clearExpiredInterval < 0) {
-			throw new TypeError("@keyv/beat: clearExpiredInterval must be 0 or more");
+			throw new TypeError("keyv: clearExpiredInterval must be 0 or more");
 		}
 
 		const batchSize = merged.batchSize ?? 1000;
@@ -226,7 +221,7 @@ export class KeyvBeat extends Hookified implements KeyvStorageAdapter {
 			["clearBatchSize", clearBatchSize],
 		] as const) {
 			if (!Number.isInteger(value) || value < 1 || value > 10_000) {
-				throw new TypeError(`@keyv/beat: ${name} must be from 1 to 10000`);
+				throw new TypeError(`keyv: ${name} must be from 1 to 10000`);
 			}
 		}
 
@@ -234,7 +229,7 @@ export class KeyvBeat extends Hookified implements KeyvStorageAdapter {
 			merged.durability !== undefined &&
 			(!Number.isInteger(merged.durability) || merged.durability < 0 || merged.durability > 3)
 		) {
-			throw new TypeError("@keyv/beat: durability must be from 0 to 3");
+			throw new TypeError("keyv: durability must be from 0 to 3");
 		}
 
 		this._embedded =
@@ -244,12 +239,12 @@ export class KeyvBeat extends Hookified implements KeyvStorageAdapter {
 		if (this._embedded) {
 			const shards = merged.shards ?? 64;
 			if (!Number.isInteger(shards) || shards < 1 || shards > 1024) {
-				throw new TypeError("@keyv/beat: shards must be from 1 to 1024");
+				throw new TypeError("keyv: shards must be from 1 to 1024");
 			}
 
 			const maxEntries = merged.maxEntries ?? 0;
 			if (!Number.isSafeInteger(maxEntries) || maxEntries < 0) {
-				throw new TypeError("@keyv/beat: maxEntries must be 0 or more");
+				throw new TypeError("keyv: maxEntries must be 0 or more");
 			}
 
 			this._shards = shards;
@@ -262,11 +257,11 @@ export class KeyvBeat extends Hookified implements KeyvStorageAdapter {
 			const host = merged.host ?? uriParts.host ?? "127.0.0.1";
 			const port = merged.port ?? uriParts.port ?? 5555;
 			if (typeof host !== "string" || !host || /[\s/@]/.test(host)) {
-				throw new TypeError("@keyv/beat: host must be a host name or address");
+				throw new TypeError("keyv: host must be a host name or address");
 			}
 
 			if (!Number.isInteger(port) || port < 1 || port > 65_535) {
-				throw new TypeError("@keyv/beat: port must be from 1 to 65535");
+				throw new TypeError("keyv: port must be from 1 to 65535");
 			}
 			this._remote = new BeatRemote({
 				client: merged.client,
@@ -288,7 +283,7 @@ export class KeyvBeat extends Hookified implements KeyvStorageAdapter {
 								const specifier = "beat-js";
 								const beat = (await import(/* @vite-ignore */ specifier).catch(() => {
 									throw new Error(
-										"@keyv/beat: remote mode needs the beat-js package. Install beat-js, " +
+										"keyv: remote mode needs the beat-js package. Install beat-js, " +
 											"pass a client, or use embedded mode.",
 									);
 								})) as {
@@ -329,7 +324,7 @@ export class KeyvBeat extends Hookified implements KeyvStorageAdapter {
 
 	public set namespace(value: string | undefined) {
 		if (value !== undefined && typeof value !== "string") {
-			throw new TypeError("@keyv/beat: namespace must be a string");
+			throw new TypeError("keyv: namespace must be a string");
 		}
 
 		this._namespace = value;
@@ -356,8 +351,8 @@ export class KeyvBeat extends Hookified implements KeyvStorageAdapter {
 			return { value: raw } as KeyvStorageGetResult<Value>;
 		}
 
-		if (Buffer.isBuffer(raw)) {
-			return raw.toString("utf8") as KeyvStorageGetResult<Value>;
+		if (ArrayBuffer.isView(raw)) {
+			return new TextDecoder().decode(raw as Uint8Array) as KeyvStorageGetResult<Value>;
 		}
 
 		return raw as KeyvStorageGetResult<Value>;
@@ -369,7 +364,7 @@ export class KeyvBeat extends Hookified implements KeyvStorageAdapter {
 
 	public set namespaceSeparator(value: string) {
 		if (typeof value !== "string" || value === "") {
-			throw new TypeError("@keyv/beat: namespaceSeparator must not be empty");
+			throw new TypeError("keyv: namespaceSeparator must not be empty");
 		}
 
 		this._namespaceSeparator = value;
@@ -401,7 +396,7 @@ export class KeyvBeat extends Hookified implements KeyvStorageAdapter {
 
 	public set clearExpiredInterval(value: number) {
 		if (!Number.isFinite(value) || value < 0) {
-			throw new TypeError("@keyv/beat: clearExpiredInterval must be 0 or more");
+			throw new TypeError("keyv: clearExpiredInterval must be 0 or more");
 		}
 
 		this._clearExpiredInterval = value;
@@ -450,7 +445,7 @@ export class KeyvBeat extends Hookified implements KeyvStorageAdapter {
 
 	private assertOpen(): void {
 		if (this._closed) {
-			throw new Error("@keyv/beat: adapter is disconnected");
+			throw new Error("keyv: adapter is disconnected");
 		}
 	}
 
@@ -469,11 +464,11 @@ export class KeyvBeat extends Hookified implements KeyvStorageAdapter {
 			return value;
 		}
 
-		if (Buffer.isBuffer(value)) {
-			return value.toString("utf8");
+		if (ArrayBuffer.isView(value)) {
+			return new TextDecoder().decode(value as Uint8Array);
 		}
 
-		throw new TypeError("@keyv/beat: value must be a string at the storage boundary");
+		throw new TypeError("keyv: value must be a string at the storage boundary");
 	}
 
 	/**
@@ -486,7 +481,7 @@ export class KeyvBeat extends Hookified implements KeyvStorageAdapter {
 		kind: BeatKind | 0;
 		expires?: number;
 	} {
-		if (typeof value === "string" || Buffer.isBuffer(value)) {
+		if (typeof value === "string" || ArrayBuffer.isView(value)) {
 			return { text: KeyvBeat.stringValue(value), kind: 0 };
 		}
 
@@ -512,8 +507,16 @@ export class KeyvBeat extends Hookified implements KeyvStorageAdapter {
 			}
 		}
 
+		// A non-primitive envelope (serialization off) stores as JSON text.
+		if (value !== null && typeof value === "object" && "value" in value) {
+			return {
+				text: JSON.stringify(value),
+				kind: 0,
+				expires: (value as { expires?: number }).expires,
+			};
+		}
 		throw new TypeError(
-			"@keyv/beat: value must be a string or a primitive envelope at the storage boundary",
+			"keyv: value must be a string or a primitive envelope at the storage boundary",
 		);
 	}
 
@@ -542,7 +545,7 @@ export class KeyvBeat extends Hookified implements KeyvStorageAdapter {
 		keys: string[],
 	): Promise<Array<KeyvStorageGetResult<Value | undefined>>> {
 		if (!Array.isArray(keys)) {
-			throw new TypeError("@keyv/beat: keys must be an array");
+			throw new TypeError("keyv: keys must be an array");
 		}
 
 		if (keys.length === 0) {
@@ -620,7 +623,7 @@ export class KeyvBeat extends Hookified implements KeyvStorageAdapter {
 
 	public async setMany<Value>(entries: KeyvStorageEntry<Value>[]): Promise<boolean[] | undefined> {
 		if (!Array.isArray(entries)) {
-			throw new TypeError("@keyv/beat: entries must be an array");
+			throw new TypeError("keyv: entries must be an array");
 		}
 
 		if (entries.length === 0) {
@@ -733,7 +736,7 @@ export class KeyvBeat extends Hookified implements KeyvStorageAdapter {
 
 	public async deleteMany(keys: string[]): Promise<boolean[]> {
 		if (!Array.isArray(keys)) {
-			throw new TypeError("@keyv/beat: keys must be an array");
+			throw new TypeError("keyv: keys must be an array");
 		}
 
 		if (keys.length === 0) {
@@ -773,7 +776,7 @@ export class KeyvBeat extends Hookified implements KeyvStorageAdapter {
 
 	public async hasMany(keys: string[]): Promise<boolean[]> {
 		if (!Array.isArray(keys)) {
-			throw new TypeError("@keyv/beat: keys must be an array");
+			throw new TypeError("keyv: keys must be an array");
 		}
 
 		if (keys.length === 0) {
@@ -883,7 +886,7 @@ export class KeyvBeat extends Hookified implements KeyvStorageAdapter {
 	public async getClient(): Promise<BeatClientLike> {
 		this.assertOpen();
 		if (!this._remote) {
-			throw new Error("@keyv/beat: embedded mode has no remote client");
+			throw new Error("keyv: embedded mode has no remote client");
 		}
 
 		return this._remote.getClient();
@@ -939,7 +942,7 @@ export class KeyvBeat extends Hookified implements KeyvStorageAdapter {
  * @param {KeyvBeatOptions} [options] - Adapter options.
  * @returns {Keyv} A Keyv instance.
  */
-export const createKeyv = (
+export const createKeyvBeat = (
 	connect?: string | BeatClientLike | KeyvBeatOptions,
 	options?: KeyvBeatOptions,
 ) => {

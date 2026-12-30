@@ -1,6 +1,5 @@
-import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+// No static node: imports: browser bundles must load core and fall
+// back to Map. Node builtins resolve lazily inside loadNative.
 import type { KeyvBeatStats } from "./types.js";
 
 /**
@@ -70,8 +69,6 @@ export type BeatNative = {
 	stats: (handle: number) => KeyvBeatStats;
 };
 
-const requireNative = createRequire(import.meta.url);
-
 let cached: BeatNative | undefined;
 
 /**
@@ -85,6 +82,14 @@ export function loadNative(nativePath?: string): BeatNative {
 		return cached;
 	}
 
+	const getBuiltin = (globalThis as { process?: { getBuiltinModule?: (id: string) => unknown } })
+		.process?.getBuiltinModule;
+	if (!getBuiltin) {
+		throw new Error("keyv: embedded BEAT needs Node.js; falling back is the caller's job");
+	}
+	const { createRequire } = getBuiltin("node:module") as typeof import("node:module");
+	const { dirname, join } = getBuiltin("node:path") as typeof import("node:path");
+	const { fileURLToPath } = getBuiltin("node:url") as typeof import("node:url");
 	const here = dirname(fileURLToPath(import.meta.url));
 	const candidates = nativePath
 		? [nativePath]
@@ -93,11 +98,21 @@ export function loadNative(nativePath?: string): BeatNative {
 				join(here, "..", "prebuilds", `${process.platform}-${process.arch}`, "beat.node"),
 				// Source layout: src/ sits next to prebuilds/.
 				join(here, "..", "..", "prebuilds", `${process.platform}-${process.arch}`, "beat.node"),
+				// Core source layout: src/adapters/beat/ sits under the package root.
+				join(
+					here,
+					"..",
+					"..",
+					"..",
+					"prebuilds",
+					`${process.platform}-${process.arch}`,
+					"beat.node",
+				),
 			];
 	let lastError: unknown;
 	for (const candidate of candidates) {
 		try {
-			const loaded = requireNative(candidate) as BeatNative;
+			const loaded = createRequire(import.meta.url)(candidate) as BeatNative;
 			if (nativePath === undefined) {
 				cached = loaded;
 			}
@@ -109,7 +124,7 @@ export function loadNative(nativePath?: string): BeatNative {
 	}
 
 	throw new Error(
-		`@keyv/beat: no embedded engine for ${process.platform}-${process.arch}. ` +
+		`keyv: no embedded engine for ${process.platform}-${process.arch}. ` +
 			"Use remote mode with a BEAT server, or build the engine with `pnpm build:native`.",
 		{ cause: lastError },
 	);

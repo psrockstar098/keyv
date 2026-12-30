@@ -1,4 +1,5 @@
 import { Hookified } from "hookified";
+import { KeyvBeat } from "./adapters/beat/index.js";
 import { KeyvBridgeAdapter, type KeyvBridgeStore } from "./adapters/bridge.js";
 import { type KeyvMapType, KeyvMemoryAdapter } from "./adapters/memory.js";
 import { detectKeyvStorage } from "./capabilities.js";
@@ -79,10 +80,22 @@ export class Keyv<GenericValue = KeyvAny> extends Hookified {
 		this.initNamespace(mergedOptions.namespace);
 		this.initStats(mergedOptions);
 
-		this.setStore(mergedOptions.store || new KeyvMemoryAdapter(new Map()));
+		this.setStore(mergedOptions.store || Keyv.defaultStore(mergedOptions));
 
 		this.setTtl(mergedOptions.ttl);
 		this._checkExpired = mergedOptions.checkExpired ?? true;
+	}
+
+	/** Embedded BEAT by default; Map only when disabled or no prebuild loads. */
+	private static defaultStore(options: KeyvOptions): KeyvStorageAdapter {
+		if (options.beat !== false) {
+			try {
+				return new KeyvBeat(typeof options.beat === "object" ? options.beat : undefined);
+			} catch {
+				// Unsupported platform/runtime: honest Map fallback.
+			}
+		}
+		return new KeyvMemoryAdapter(new Map());
 	}
 
 	// --- Properties ---
@@ -1610,7 +1623,18 @@ export class Keyv<GenericValue = KeyvAny> extends Hookified {
 				return undefined;
 			}
 
-			return typeof data === "string" ? undefined : (data as KeyvValue<T>);
+			if (typeof data === "string") {
+				// The embedded BEAT store keeps a non-primitive envelope as JSON text.
+				if (this.storeEnvelope()) {
+					try {
+						return JSON.parse(data) as KeyvValue<T>;
+					} catch {
+						return undefined;
+					}
+				}
+				return undefined;
+			}
+			return data as KeyvValue<T>;
 		}
 
 		try {

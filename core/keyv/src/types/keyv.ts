@@ -1,3 +1,4 @@
+import type { KeyvBeatOptions } from "../adapters/beat/types.js";
 import type { KeyvSanitizeOptions } from "../sanitize.js";
 import type {
 	KeyvCompressionAdapter,
@@ -193,9 +194,16 @@ export type KeyvOptions = {
 	serialization?: KeyvSerializationAdapter | false;
 	/**
 	 * The storage adapter instance to be used by Keyv.
-	 * @default new Map() - in-memory store
+	 * @default embedded BEAT engine, Map fallback
 	 */
 	store?: KeyvStorageAdapter | Map<KeyvAny, KeyvAny> | KeyvAny;
+	/**
+	 * Embedded BEAT engine options for the default store. `npm i keyv`
+	 * alone runs BEAT; no separate adapter package. `false` forces Map.
+	 * Ignored when `store` is given. Unsupported platforms fall back to Map.
+	 * @default true
+	 */
+	beat?: boolean | KeyvBeatOptions;
 	/**
 	 * Default TTL in milliseconds. Can be overridden by specifying a TTL on `.set()`.
 	 * A value of zero or less means that there is no default TTL.

@@ -39,7 +39,7 @@ export class BeatRemote {
 
 	async getClient(): Promise<BeatClientLike> {
 		if (this._closed) {
-			throw new Error("@keyv/beat: adapter is disconnected");
+			throw new Error("keyv: adapter is disconnected");
 		}
 
 		if (this._client && !this._client.closed) {
@@ -60,14 +60,14 @@ export class BeatRemote {
 		} else if (this._connect) {
 			client = await this._connect();
 		} else {
-			throw new Error("@keyv/beat: the supplied client is closed and cannot reconnect");
+			throw new Error("keyv: the supplied client is closed and cannot reconnect");
 		}
 
 		if (this._closed) {
 			// Disconnect ran during the connect. Do not leak
 			// the new client or hand it to a closed adapter.
 			await client.close().catch(() => {});
-			throw new Error("@keyv/beat: adapter is disconnected");
+			throw new Error("keyv: adapter is disconnected");
 		}
 
 		this._client = client;
@@ -131,7 +131,7 @@ export class BeatRemote {
 		for (const chunk of this.chunks(keys, (key) => Buffer.byteLength(key))) {
 			const values = await client.mGet(chunk);
 			if (!Array.isArray(values) || values.length !== chunk.length) {
-				throw new Error("@keyv/beat: remote mGet result count does not match the keys");
+				throw new Error("keyv: remote mGet result count does not match the keys");
 			}
 
 			for (const value of values) {
@@ -220,12 +220,12 @@ export class BeatRemote {
 			});
 			const batchResults = await client.batch(ops);
 			if (!Array.isArray(batchResults) || batchResults.length !== chunk.length) {
-				throw new Error("@keyv/beat: remote batch result count does not match the entries");
+				throw new Error("keyv: remote batch result count does not match the entries");
 			}
 
 			batchResults.forEach((result, position) => {
 				if (!result.ok) {
-					throw result.error ?? new Error("@keyv/beat: remote batch failed");
+					throw result.error ?? new Error("keyv: remote batch failed");
 				}
 
 				results[chunk[position].index] = true;
@@ -249,12 +249,12 @@ export class BeatRemote {
 		for (const chunk of this.chunks(ops, (op) => Buffer.byteLength(op.key))) {
 			const batchResults = await client.batch(chunk);
 			if (!Array.isArray(batchResults) || batchResults.length !== chunk.length) {
-				throw new Error("@keyv/beat: remote batch result count does not match the keys");
+				throw new Error("keyv: remote batch result count does not match the keys");
 			}
 
 			for (const result of batchResults) {
 				if (!result.ok) {
-					throw result.error ?? new Error("@keyv/beat: remote batch failed");
+					throw result.error ?? new Error("keyv: remote batch failed");
 				}
 
 				results.push(map(result.value));
@@ -291,12 +291,12 @@ export class BeatRemote {
 		for (;;) {
 			const page = await client.scanPage(prefix, cursor, this._clearBatchSize);
 			if (!page || !Array.isArray(page.items)) {
-				throw new Error("@keyv/beat: remote scan page is not valid");
+				throw new Error("keyv: remote scan page is not valid");
 			}
 
 			for (const key of page.items) {
 				if (typeof key !== "string") {
-					throw new Error("@keyv/beat: remote scan key is not a string");
+					throw new Error("keyv: remote scan key is not a string");
 				}
 
 				if (inScope(key)) {
@@ -310,7 +310,7 @@ export class BeatRemote {
 			try {
 				nextCursor = BigInt(page.nextCursor);
 			} catch {
-				throw new Error("@keyv/beat: remote scan cursor is not valid");
+				throw new Error("keyv: remote scan cursor is not valid");
 			}
 
 			if (nextCursor === 0n) {
@@ -318,7 +318,7 @@ export class BeatRemote {
 			}
 
 			if (nextCursor < 0n || seen.has(nextCursor)) {
-				throw new Error("@keyv/beat: scan cursor did not move");
+				throw new Error("keyv: scan cursor did not move");
 			}
 
 			seen.add(nextCursor);
@@ -333,12 +333,12 @@ export class BeatRemote {
 		for (const chunk of this.chunks(ops, (op) => Buffer.byteLength(op.key))) {
 			const batchResults = await client.batch(chunk);
 			if (!Array.isArray(batchResults) || batchResults.length !== chunk.length) {
-				throw new Error("@keyv/beat: remote batch result count does not match the keys");
+				throw new Error("keyv: remote batch result count does not match the keys");
 			}
 
 			for (const result of batchResults) {
 				if (!result.ok) {
-					throw result.error ?? new Error("@keyv/beat: remote batch failed");
+					throw result.error ?? new Error("keyv: remote batch failed");
 				}
 			}
 		}

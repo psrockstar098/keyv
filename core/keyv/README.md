@@ -503,7 +503,7 @@ Keyv ships with two storage adapters built directly into the core package. You r
 
 ## KeyvMemoryAdapter
 
-`KeyvMemoryAdapter` is the **default store**. When you create a Keyv instance without a store (`new Keyv()`), it uses `new KeyvMemoryAdapter(new Map())` under the hood. It wraps any synchronous, `Map`-like object — the built-in `Map`, [`quick-lru`](https://github.com/sindresorhus/quick-lru), [`lru.min`](https://github.com/wellwelwel/lru.min), or anything exposing `get`, `set`, `delete`, `clear`, and `has`.
+The embedded BEAT engine is the **default store**. `npm i keyv` is sufficient. No adapter package is necessary. Set `beat: false` to use `new KeyvMemoryAdapter(new Map())`. A platform with no BEAT prebuild uses a `Map`. It wraps any synchronous, `Map`-like object — the built-in `Map`, [`quick-lru`](https://github.com/sindresorhus/quick-lru), [`lru.min`](https://github.com/wellwelwel/lru.min), or anything exposing `get`, `set`, `delete`, `clear`, and `has`.
 
 It adds the pieces a raw `Map` does not have:
 

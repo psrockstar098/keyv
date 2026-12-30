@@ -25,7 +25,12 @@
 		"lint:ci": "biome check --error-on-warnings",
 		"test": "pnpm lint && vitest run --coverage",
 		"test:ci": "pnpm lint:ci && vitest --run --sequence.setupFiles=list --coverage",
-		"clean": "rimraf ./node_modules ./coverage ./test/testdb.sqlite ./dist"
+		"clean": "rimraf ./node_modules ./coverage ./test/testdb.sqlite ./dist",
+		"build:native": "node scripts/build-native.mjs",
+		"benchmark": "tsx benchmark/combined.ts",
+		"benchmark:scale": "tsx benchmark/scale.ts beat && tsx benchmark/scale.ts map",
+		"benchmark:workers": "tsx benchmark/workers.ts",
+		"benchmark:all": "pnpm benchmark && pnpm benchmark:scale && pnpm benchmark:workers"
 	},
 	"repository": {
 		"type": "git",
@@ -83,6 +88,9 @@
 	},
 	"files": [
 		"dist",
+		"prebuilds",
+		"native/beat_kv.zig",
+		"scripts/build-native.mjs",
 		"LICENSE"
 	]
 }

@@ -1114,3 +1114,5 @@ If you encounter issues during migration:
 1. Check the [Keyv documentation](https://keyv.org)
 2. Search [existing issues](https://github.com/jaredwray/keyv/issues)
 3. Open a [new issue](https://github.com/jaredwray/keyv/issues/new) with details about your migration problem
+
+The default store is the embedded BEAT engine in the `keyv` package. `npm i keyv` is sufficient. No adapter package is necessary. Set `beat: false` to use a `Map`. A platform with no BEAT prebuild uses a `Map`.
