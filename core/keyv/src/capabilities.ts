@@ -73,6 +73,17 @@ export type KeyvStorageCapability = {
 	 * `storageTtlTests`.
 	 */
 	expires?: boolean;
+	/**
+	 * Whether the adapter stores the Keyv envelope itself in an opaque form.
+	 * When true, and no custom serialization, compression, or encryption is
+	 * in use, Keyv may pass a primitive envelope object
+	 * (`{ value, expires }` where `value` is a string, finite number,
+	 * boolean, or null) to `set`/`setMany` instead of a serialized string.
+	 * The adapter must return an envelope object or a serialized string from
+	 * `get`/`getMany`/`iterator`, and must enforce `expires` precisely on
+	 * read. Only declare this when no other client reads the stored form.
+	 */
+	envelope?: boolean;
 };
 
 // --- Compression adapter ---
@@ -306,8 +317,15 @@ export function detectKeyvStorage(obj: unknown): KeyvStorageCapability {
  * }
  * ```
  */
-export function keyvStorageCapability(adapter: object): KeyvStorageCapability {
-	return { ...detectKeyvStorage(adapter), expires: true };
+export function keyvStorageCapability(
+	adapter: object,
+	options?: { envelope?: boolean },
+): KeyvStorageCapability {
+	return {
+		...detectKeyvStorage(adapter),
+		expires: true,
+		...(options?.envelope ? { envelope: true } : {}),
+	};
 }
 
 /**
