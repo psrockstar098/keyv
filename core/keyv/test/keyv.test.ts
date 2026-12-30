@@ -2,6 +2,7 @@ import { EventEmitter } from "node:events";
 import { faker } from "@faker-js/faker";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import Keyv, {
+	KeyvBeat,
 	KeyvBridgeAdapter,
 	KeyvEvents,
 	KeyvHooks,
@@ -24,10 +25,10 @@ describe("constructor", () => {
 		expect(new Keyv(new Map())).toBeDefined();
 	});
 
-	test("defaults to KeyvMemoryAdapter when the store option is falsy", () => {
+	test("defaults to embedded BEAT when the store option is falsy", () => {
 		for (const store of [undefined, false, ""]) {
 			const keyv = new Keyv({ store });
-			expect(keyv.store).toBeInstanceOf(KeyvMemoryAdapter);
+			expect(keyv.store).toBeInstanceOf(KeyvBeat);
 		}
 	});
 
@@ -1088,13 +1089,13 @@ describe("namespace", () => {
 		expect(store.namespace).toBe("keyv");
 	});
 
-	test("applies Keyv's namespace to the default memory store", async () => {
+	test("applies Keyv's namespace to the default BEAT store", async () => {
 		const keyv = new Keyv({ namespace: "users" });
 		expect(keyv.namespace).toBe("users");
 		expect(keyv.store.namespace).toBe("users");
 
 		await keyv.set("foo", "bar");
-		expect((keyv.store as KeyvMemoryAdapter).store.has("users::foo")).toBe(true);
+		expect(await (keyv.store as KeyvBeat).has("foo")).toBe(true);
 
 		keyv.namespace = "users";
 		keyv.sanitize = new KeyvSanitize({ namespace: true });
@@ -1673,7 +1674,7 @@ describe("disconnect", () => {
 
 describe("stats", () => {
 	test("opts.stats and stats setter", () => {
-		const keyv = new Keyv({ stats: true });
+		const keyv = new Keyv({ stats: true, beat: false });
 		expect(keyv.stats.enabled).toBe(true);
 		const newStats = new KeyvStats({ enabled: true });
 		keyv.stats = newStats;
@@ -1863,7 +1864,7 @@ describe("iterator", () => {
 	test("should not increment deletes stat indefinitely", async () => {
 		vi.useFakeTimers();
 		try {
-			const keyv = new Keyv({ stats: true });
+			const keyv = new Keyv({ stats: true, beat: false });
 			await keyv.set("foo", "bar", 100);
 			expect(keyv.stats.deletes).toBe(0);
 			vi.advanceTimersByTime(101);

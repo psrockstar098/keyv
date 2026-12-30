@@ -193,3 +193,5 @@ type KeyvEncryptionAdapter = {
 ```
 
 The order is serialize, then compress, then encrypt on write, and the reverse on read. Custom storage adapters are covered in [custom-adapters.md](custom-adapters.md).
+
+The default store is the embedded BEAT engine in the `keyv` package. `npm i keyv` is sufficient. No adapter package is necessary. Set `beat: false` to use a `Map`. A platform with no BEAT prebuild uses a `Map`.

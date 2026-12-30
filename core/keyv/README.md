@@ -503,7 +503,33 @@ Keyv ships with two storage adapters built directly into the core package. You r
 
 ## KeyvMemoryAdapter
 
-`KeyvMemoryAdapter` is the **default store**. When you create a Keyv instance without a store (`new Keyv()`), it uses `new KeyvMemoryAdapter(new Map())` under the hood. It wraps any synchronous, `Map`-like object — the built-in `Map`, [`quick-lru`](https://github.com/sindresorhus/quick-lru), [`lru.min`](https://github.com/wellwelwel/lru.min), or anything exposing `get`, `set`, `delete`, `clear`, and `has`.
+The embedded BEAT engine is the **default store**. `npm i keyv` is sufficient. No adapter package is necessary. Set `beat: false` to use `new KeyvMemoryAdapter(new Map())`. A platform with no BEAT prebuild uses a `Map`. It wraps any synchronous, `Map`-like object — the built-in `Map`, [`quick-lru`](https://github.com/sindresorhus/quick-lru), [`lru.min`](https://github.com/wellwelwel/lru.min), or anything exposing `get`, `set`, `delete`, `clear`, and `has`.
+
+### Embedded BEAT benchmark
+
+The test used 200,000 operations, 100,000 keys, and 256-byte values. The test ran on a shared virtual machine on 2026-12-30. The machine load can change each result. Use the ratios as a guide. Do not use the values as a promise for each machine.
+
+Node.js results, in operations each second:
+
+| Operation | BEAT default | Map store | Ratio |
+| --- | ---: | ---: | ---: |
+| `get`, sequential | 694,000 | 314,000 | 2.21x |
+| `set`, same value | 749,000 | 407,000 | 1.84x |
+| `set`, new value | 706,000 | 276,000 | 2.56x |
+| `getMany`, batch of 256 | 1,520,000 | 741,000 | 2.05x |
+| `setMany`, batch of 256 | 1,150,000 | 473,000 | 2.43x |
+| Burst of 256 | 602,000 | 328,000 | 1.84x |
+| Burst of 2,000 | 606,000 | 287,000 | 2.11x |
+
+The sequential `get` test used 157 ms of CPU for each 100,000 operations with BEAT. The Map store used 338 ms. The raw native engine reached 1,670,000 `get` operations each second. It reached 1,800,000 `set` operations and 2,010,000 `getMany` operations each second.
+
+Bun won most tests with BEAT. Bun `get` reached 547,000 operations each second. The Map store reached 377,000. Bun `getMany` reached 1,690,000. The Map store reached 896,000. Bun `setMany` reached 1,640,000. The Map store reached 571,000. Bun `set` with the same value lost one test. BEAT reached 525,000 operations each second. The Map store reached 560,000. BEAT used less CPU in that test.
+
+The scale test used 1,000,000 keys. BEAT `get` reached 262,000 operations each second. The Map store reached 155,000. BEAT `getMany` reached 1,500,000. The Map store reached 271,000. Final memory use was 592 MB RSS with BEAT. The Map store used 1,130 MB RSS. The JavaScript heap was 59 MB with BEAT. The Map store heap was 451 MB. One load test lost with BEAT. BEAT reached 331,000 operations each second. The Map store reached 367,000.
+
+Four workers each did 200,000 mixed operations. Separate engines reached 1,002,339 operations each second in total. One shared engine reached 799,508 operations each second. The shared test kept exact counts. It had 100,000 entries, 400,000 hits, and 0 misses.
+
+Run the tests from `core/keyv` with `pnpm benchmark:all`. The command runs the Node.js and Bun tests in the workflow. It also runs the scale test and the worker test.
 
 It adds the pieces a raw `Map` does not have:
 

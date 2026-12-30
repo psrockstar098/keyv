@@ -579,6 +579,7 @@ In v6, Keyv computes the **absolute** expiry once and passes it across the stora
 - **`set(key, value, expires?)`** — `expires` is an absolute Unix timestamp in milliseconds. `undefined` means no expiry; a value `<= Date.now()` is already expired.
 - **`setMany(entries)`** — each entry is a `KeyvStorageEntry` (`{ key, value, expires? }`) rather than the public `KeyvEntry` (`{ key, value, ttl? }`).
 - **Declare support** by exposing `capabilities.expires === true`. The `keyvStorageCapability(this)` helper builds the full capability descriptor for you.
+- **Optional envelope lane** — an adapter with private, opaque storage can declare `capabilities.envelope === true` with `keyvStorageCapability(this, { envelope: true })`. Keyv then passes primitive values as an envelope object and skips JSON serialization for them. The adapter must enforce `expires` on each read. Do not declare it when another client can read the stored form.
 
 **v5 (before):**
 ```typescript
@@ -1113,3 +1114,5 @@ If you encounter issues during migration:
 1. Check the [Keyv documentation](https://keyv.org)
 2. Search [existing issues](https://github.com/jaredwray/keyv/issues)
 3. Open a [new issue](https://github.com/jaredwray/keyv/issues/new) with details about your migration problem
+
+The default store is the embedded BEAT engine in the `keyv` package. `npm i keyv` is sufficient. No adapter package is necessary. Set `beat: false` to use a `Map`. A platform with no BEAT prebuild uses a `Map`.

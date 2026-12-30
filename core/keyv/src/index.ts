@@ -1,3 +1,5 @@
+export { createKeyvBeat, KeyvBeat } from "./adapters/beat/index.js";
+export type { BeatClientLike, KeyvBeatOptions, KeyvBeatStats } from "./adapters/beat/types.js";
 export type { KeyvBridgeAdapterOptions, KeyvBridgeStore } from "./adapters/bridge.js";
 export { KeyvBridgeAdapter } from "./adapters/bridge.js";
 export type { KeyvMapType, KeyvMemoryAdapterOptions } from "./adapters/memory.js";

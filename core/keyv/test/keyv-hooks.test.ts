@@ -30,7 +30,7 @@ describe("hooks", () => {
 		const keyv = new Keyv();
 		keyv.addHook(KeyvHooks.AFTER_SET, (data) => {
 			expect(data.key).toBe("foo");
-			expect(data.value).toBe('{"value":"bar"}');
+			expect(data.value).toEqual({ value: "bar", expires: undefined });
 		});
 		await keyv.set("foo", "bar");
 	});

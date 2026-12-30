@@ -1,4 +1,5 @@
 import { Hookified } from "hookified";
+import { KeyvBeat } from "./adapters/beat/index.js";
 import { KeyvBridgeAdapter, type KeyvBridgeStore } from "./adapters/bridge.js";
 import { type KeyvMapType, KeyvMemoryAdapter } from "./adapters/memory.js";
 import { detectKeyvStorage } from "./capabilities.js";
@@ -15,7 +16,6 @@ import type {
 } from "./types/adapters.js";
 import {
 	type KeyvAny,
-	type KeyvAnyArray,
 	type KeyvEntry,
 	KeyvEvents,
 	KeyvHooks,
@@ -80,10 +80,22 @@ export class Keyv<GenericValue = KeyvAny> extends Hookified {
 		this.initNamespace(mergedOptions.namespace);
 		this.initStats(mergedOptions);
 
-		this.setStore(mergedOptions.store || new KeyvMemoryAdapter(new Map()));
+		this.setStore(mergedOptions.store || Keyv.defaultStore(mergedOptions));
 
 		this.setTtl(mergedOptions.ttl);
 		this._checkExpired = mergedOptions.checkExpired ?? true;
+	}
+
+	/** Embedded BEAT by default; Map only when disabled or no prebuild loads. */
+	private static defaultStore(options: KeyvOptions): KeyvStorageAdapter {
+		if (options.beat !== false) {
+			try {
+				return new KeyvBeat(typeof options.beat === "object" ? options.beat : undefined);
+			} catch {
+				// Unsupported platform/runtime: honest Map fallback.
+			}
+		}
+		return new KeyvMemoryAdapter(new Map());
 	}
 
 	// --- Properties ---
@@ -114,6 +126,13 @@ export class Keyv<GenericValue = KeyvAny> extends Hookified {
 	 * When `undefined`, the built-in {@link KeyvJsonSerializer} is used.
 	 */
 	private _serialization: KeyvSerializationAdapter | undefined;
+
+	/** True when serialization is off or is the built-in JSON serializer. */
+	private _serializationIsDefault = true;
+
+	/** Cached `capabilities.envelope` for the current store. */
+	private _envelopeStore: KeyvStorageAdapter | undefined;
+	private _storeEnvelope = false;
 
 	/**
 	 * Pluggable compression adapter with `compress` and `decompress` methods.
@@ -281,6 +300,8 @@ export class Keyv<GenericValue = KeyvAny> extends Hookified {
 	 */
 	public set serialization(serialization: KeyvSerializationAdapter | false | undefined) {
 		this._serialization = serialization === false ? undefined : serialization;
+		this._serializationIsDefault =
+			this._serialization === undefined || this._serialization.constructor === KeyvJsonSerializer;
 	}
 
 	/**
@@ -711,12 +732,7 @@ export class Keyv<GenericValue = KeyvAny> extends Hookified {
 			return undefined;
 		}
 
-		let data: KeyvValue<Value> | undefined;
-		if (this._checkExpired) {
-			[data] = await this.decodeWithExpire<Value>(key as string, rawData);
-		} else {
-			data = await this.decode<Value>(rawData);
-		}
+		const data = await this.decodeSingle<Value>(key as string, rawData);
 
 		if (data === undefined) {
 			await this.hookWithDeprecated(KeyvHooks.AFTER_GET, {
@@ -746,11 +762,21 @@ export class Keyv<GenericValue = KeyvAny> extends Hookified {
 	private async storeGetMany<Value>(
 		keys: string[],
 	): Promise<Array<KeyvStorageGetResult<Value | undefined>>> {
-		if (typeof this._store.getMany === "function") {
-			return this._store.getMany<Value>(keys);
+		const rows =
+			typeof this._store.getMany === "function"
+				? await this._store.getMany<Value>(keys)
+				: await Promise.all(keys.map(async (key) => this._store.get<Value>(key)));
+		// A store result must line up with the keys. A short
+		// result pads with undefined. Extra rows drop.
+		if (!Array.isArray(rows)) {
+			throw new TypeError("Keyv store getMany must return an array");
 		}
 
-		return Promise.all(keys.map(async (key) => this._store.get<Value>(key)));
+		if (rows.length !== keys.length) {
+			return Array.from({ length: keys.length }, (_, index) => rows[index]);
+		}
+
+		return rows;
 	}
 
 	/**
@@ -767,15 +793,25 @@ export class Keyv<GenericValue = KeyvAny> extends Hookified {
 		fallback: Result,
 		run: (items: Item[]) => Promise<Result[]>,
 	): Promise<Result[]> {
-		const isEmpty = (item: Item) => (typeof item === "string" ? item : item.key) === "";
-		const kept = items.filter((item) => !isEmpty(item));
-		if (kept.length === items.length) {
+		let hasEmpty = false;
+		for (const item of items) {
+			if ((typeof item === "string" ? item : item.key) === "") {
+				hasEmpty = true;
+				break;
+			}
+		}
+
+		if (!hasEmpty) {
 			return run(items);
 		}
 
+		const kept = items.filter((item) => (typeof item === "string" ? item : item.key) !== "");
+
 		const results = kept.length > 0 ? await run(kept) : [];
 		let next = 0;
-		return items.map((item) => (isEmpty(item) ? fallback : results[next++]));
+		return items.map((item) =>
+			(typeof item === "string" ? item : item.key) === "" ? fallback : results[next++],
+		);
 	}
 
 	/**
@@ -800,21 +836,48 @@ export class Keyv<GenericValue = KeyvAny> extends Hookified {
 				return failed;
 			}
 
-			let deserialized: Array<KeyvValue<Value> | undefined>;
-			if (this._checkExpired) {
-				deserialized = await this.decodeWithExpire<Value>(keys, rawData as unknown[]);
+			let result: Array<Value | undefined>;
+			if (!this._compression && !this._encryption && this.storeEnvelope()) {
+				// Envelope rows need no decode. One pass, no intermediate array.
+				// A serialized string row still takes the decode path.
+				result = new Array<Value | undefined>(rawData.length);
+				let needsDecode = false;
+				for (let i = 0; i < rawData.length; i++) {
+					const row = rawData[i] as KeyvValue<Value> | undefined;
+					if (row === undefined || row === null) {
+						result[i] = undefined;
+					} else if (typeof row === "object" && !ArrayBuffer.isView(row) && "value" in row) {
+						if (this._checkExpired && isDataExpired(row)) {
+							// The expire path also deletes the key.
+							needsDecode = true;
+							break;
+						}
+
+						result[i] = row.value;
+					} else {
+						needsDecode = true;
+						break;
+					}
+				}
+
+				if (needsDecode) {
+					const deserialized = this._checkExpired
+						? await this.decodeWithExpire<Value>(keys, rawData as unknown[])
+						: await this.decodeRows<Value>(rawData as unknown[]);
+					result = deserialized.map((row) => (row === undefined ? undefined : row.value));
+				}
+			} else if (this._checkExpired) {
+				const deserialized = await this.decodeWithExpire<Value>(keys, rawData as unknown[]);
+				result = deserialized.map((row) => (row === undefined ? undefined : row.value));
 			} else {
-				deserialized = await Promise.all(
-					(rawData as unknown[]).map(async (row) => this.decode<Value>(row)),
-				);
+				const deserialized = await this.decodeRows<Value>(rawData as unknown[]);
+				result = deserialized.map((row) => (row === undefined ? undefined : row.value));
 			}
 
-			const result: Array<Value | undefined> = deserialized.map((row) =>
-				row !== undefined ? row.value : undefined,
-			);
-
 			await this.hookWithDeprecated(KeyvHooks.AFTER_GET_MANY, result);
-			for (let i = 0; i < result.length; i++) {
+			const trackStats =
+				this.listenerCount(KeyvEvents.STAT_HIT) > 0 || this.listenerCount(KeyvEvents.STAT_MISS) > 0;
+			for (let i = 0; trackStats && i < result.length; i++) {
 				if (result[i] === undefined) {
 					this.emitTelemetry(KeyvEvents.STAT_MISS, keys[i]);
 				} else {
@@ -849,12 +912,7 @@ export class Keyv<GenericValue = KeyvAny> extends Hookified {
 			return undefined;
 		}
 
-		let data: KeyvValue<Value> | undefined;
-		if (this._checkExpired) {
-			[data] = await this.decodeWithExpire<Value>(key, rawData);
-		} else {
-			data = await this.decode<Value>(rawData);
-		}
+		const data = await this.decodeSingle<Value>(key, rawData);
 
 		if (data === undefined) {
 			await this.hookWithDeprecated(KeyvHooks.AFTER_GET_RAW, {
@@ -912,9 +970,7 @@ export class Keyv<GenericValue = KeyvAny> extends Hookified {
 			if (this._checkExpired) {
 				result = await this.decodeWithExpire<Value>(keys, rawData as unknown[]);
 			} else {
-				result = await Promise.all(
-					(rawData as unknown[]).map(async (row) => this.decode<Value>(row)),
-				);
+				result = await this.decodeRows<Value>(rawData as unknown[]);
 			}
 
 			// Add in hits and misses
@@ -958,7 +1014,9 @@ export class Keyv<GenericValue = KeyvAny> extends Hookified {
 		const data = { key, value, ttl };
 		await this.hookWithDeprecated(KeyvHooks.BEFORE_SET, data);
 
-		data.ttl = resolveTtl(data.ttl, this._ttl);
+		if (data.ttl !== undefined || this._ttl !== undefined) {
+			data.ttl = resolveTtl(data.ttl, this._ttl);
+		}
 
 		if (isTtlExpired(data.ttl)) {
 			// The entry is already expired. Delete the key so that an earlier value does not stay.
@@ -974,7 +1032,7 @@ export class Keyv<GenericValue = KeyvAny> extends Hookified {
 			return false;
 		}
 
-		const expires = calculateExpires(data.ttl);
+		const expires = data.ttl === undefined ? undefined : calculateExpires(data.ttl);
 
 		const formattedValue = { value: data.value, expires };
 
@@ -982,7 +1040,9 @@ export class Keyv<GenericValue = KeyvAny> extends Hookified {
 		let encodedValue: unknown = formattedValue;
 
 		try {
-			encodedValue = await this.encode(formattedValue);
+			encodedValue = this.isEnvelopePrimitive(formattedValue)
+				? formattedValue
+				: await this.encode(formattedValue);
 			result = await this._store.set(data.key, encodedValue, expires);
 		} catch (error) {
 			result = false;
@@ -1012,14 +1072,82 @@ export class Keyv<GenericValue = KeyvAny> extends Hookified {
 	 * successfully, or if its key was deleted because the `ttl` was zero or less. `false` on failure.
 	 */
 	public async setMany<Value = GenericValue>(entries: KeyvEntry<Value>[]): Promise<boolean[]> {
-		entries = entries.map((e) => ({
-			...e,
-			key: this._sanitize.enabled ? this._sanitize.cleanKey(e.key) : e.key,
-		}));
+		if (this._sanitize.enabled) {
+			entries = entries.map((e) => ({ ...e, key: this._sanitize.cleanKey(e.key) }));
+		}
 		return this.skipEmptyKeys(entries, false, async (entries) => {
 			const data = { entries };
 			await this.hookWithDeprecated(KeyvHooks.BEFORE_SET_MANY, data);
 			entries = data.entries;
+
+			// Fast path: primitive envelopes to an envelope store need no
+			// serialization. Build the batch in one synchronous pass.
+			if (
+				this._serializationIsDefault &&
+				!this._compression &&
+				!this._encryption &&
+				this.storeEnvelope()
+			) {
+				const serializedEntries: Array<{
+					key: string;
+					value: KeyvValue<Value>;
+					expires: number | undefined;
+				}> = new Array(entries.length);
+				let fast = true;
+				for (let i = 0; i < entries.length; i++) {
+					const entry = entries[i];
+					const ttl = resolveTtl(entry.ttl, this._ttl);
+					const { value } = entry;
+					if (
+						isTtlExpired(ttl) ||
+						!(
+							(typeof value === "string" && value.isWellFormed()) ||
+							typeof value === "boolean" ||
+							value === null ||
+							(typeof value === "number" && Number.isFinite(value) && !Object.is(value, -0))
+						)
+					) {
+						fast = false;
+						break;
+					}
+
+					const expires = calculateExpires(ttl);
+					serializedEntries[i] = {
+						key: entry.key,
+						value: { value, expires },
+						expires,
+					};
+				}
+
+				if (fast) {
+					let results: boolean[] = entries.map(() => true);
+					try {
+						// biome-ignore lint/style/noNonNullAssertion: guaranteed by resolveStore
+						const storeResult = await this._store.setMany!(serializedEntries);
+						if (Array.isArray(storeResult)) {
+							results = storeResult as boolean[];
+						}
+
+						if (this.listenerCount(KeyvEvents.STAT_SET) > 0) {
+							this.emitTelemetry(
+								KeyvEvents.STAT_SET,
+								entries.map((entry) => entry.key),
+							);
+						}
+					} catch (error) {
+						this.emit(KeyvEvents.ERROR, error);
+						const keys = entries.map((entry) => entry.key);
+						this.emitTelemetry(KeyvEvents.STAT_ERROR, keys);
+						results = entries.map(() => false);
+					}
+
+					await this.hookWithDeprecated(KeyvHooks.AFTER_SET_MANY, {
+						entries,
+						values: results,
+					});
+					return results;
+				}
+			}
 
 			const ttls = entries.map((entry) => resolveTtl(entry.ttl, this._ttl));
 
@@ -1062,7 +1190,7 @@ export class Keyv<GenericValue = KeyvAny> extends Hookified {
 							}
 
 							const formattedValue = { value, expires };
-							const encodedValue = await this.encode(formattedValue);
+							const encodedValue = await this.encodeForStore(formattedValue);
 							return { key, value: encodedValue, expires };
 						}),
 					);
@@ -1134,7 +1262,7 @@ export class Keyv<GenericValue = KeyvAny> extends Hookified {
 		let result = true;
 
 		try {
-			const encodedValue = await this.encode(data.value);
+			const encodedValue = await this.encodeForStore(data.value);
 			const storeResult = await this._store.set(data.key, encodedValue, expires);
 
 			if (typeof storeResult === "boolean") {
@@ -1183,7 +1311,7 @@ export class Keyv<GenericValue = KeyvAny> extends Hookified {
 			try {
 				const rawEntries = await Promise.all(
 					entries.map(async ({ key, value }) => {
-						const encodedValue = await this.encode(value);
+						const encodedValue = await this.encodeForStore(value);
 						return { key, value: encodedValue, expires: toStoreExpires(value.expires) };
 					}),
 				);
@@ -1276,7 +1404,7 @@ export class Keyv<GenericValue = KeyvAny> extends Hookified {
 
 		let result = false;
 		try {
-			if (this._checkExpired) {
+			if (this._checkExpired && !this.storeEnvelope()) {
 				const rawData = await this._store.get(key);
 				if (rawData !== undefined && rawData !== null) {
 					const [data] = await this.decodeWithExpire(key, rawData);
@@ -1306,7 +1434,7 @@ export class Keyv<GenericValue = KeyvAny> extends Hookified {
 
 			let results: boolean[] = [];
 			try {
-				if (this._checkExpired) {
+				if (this._checkExpired && !this.storeEnvelope()) {
 					// Use storeGetMany (not this._store.getMany directly): a directly-used v6 adapter is
 					// not structurally required to implement getMany, and this branch is now the default.
 					const rawData = await this.storeGetMany(keys);
@@ -1399,6 +1527,47 @@ export class Keyv<GenericValue = KeyvAny> extends Hookified {
 		}
 	}
 
+	/** Whether the current store declares the opaque-envelope capability. */
+	private storeEnvelope(): boolean {
+		if (this._envelopeStore !== this._store) {
+			this._envelopeStore = this._store;
+			this._storeEnvelope = this._store.capabilities?.envelope === true;
+		}
+
+		return this._storeEnvelope;
+	}
+
+	/**
+	 * Encodes an envelope for the store. An envelope-capable store with an
+	 * opaque stored form takes a primitive envelope as-is, so no JSON
+	 * serialization runs on the hot path. Custom serialization, compression,
+	 * and encryption always take the full {@link encode} pipeline.
+	 */
+	private isEnvelopePrimitive<T>(data: KeyvValue<T>): boolean {
+		if (
+			!this._serializationIsDefault ||
+			this._compression ||
+			this._encryption ||
+			!this.storeEnvelope()
+		) {
+			return false;
+		}
+
+		const { value } = data;
+		// A string with a lone surrogate cannot store exact in
+		// UTF-8. It takes the JSON path, which escapes it.
+		return (
+			(typeof value === "string" && value.isWellFormed()) ||
+			typeof value === "boolean" ||
+			value === null ||
+			(typeof value === "number" && Number.isFinite(value) && !Object.is(value, -0))
+		);
+	}
+
+	private encodeForStore<T>(data: KeyvValue<T>): Promise<unknown> | unknown {
+		return this.isEnvelopePrimitive(data) ? data : this.encode(data);
+	}
+
 	/**
 	 * Encodes a value for storage. Pipeline: serialize → compress → encrypt.
 	 * If serialization is not configured, returns the data as-is, skipping compression. With an
@@ -1454,7 +1623,18 @@ export class Keyv<GenericValue = KeyvAny> extends Hookified {
 				return undefined;
 			}
 
-			return typeof data === "string" ? undefined : (data as KeyvValue<T>);
+			if (typeof data === "string") {
+				// The embedded BEAT store keeps a non-primitive envelope as JSON text.
+				if (this.storeEnvelope()) {
+					try {
+						return JSON.parse(data) as KeyvValue<T>;
+					} catch {
+						return undefined;
+					}
+				}
+				return undefined;
+			}
+			return data as KeyvValue<T>;
 		}
 
 		try {
@@ -1487,6 +1667,64 @@ export class Keyv<GenericValue = KeyvAny> extends Hookified {
 		}
 	}
 
+	/** Decodes one row. A live envelope object needs no decode. */
+	private decodeSingle<Value>(
+		key: string,
+		rawData: unknown,
+	): Promise<KeyvValue<Value> | undefined> | KeyvValue<Value> | undefined {
+		if (rawData === undefined || rawData === null) {
+			return undefined;
+		}
+
+		if (
+			typeof rawData === "object" &&
+			!ArrayBuffer.isView(rawData) &&
+			!this._compression &&
+			!this._encryption &&
+			(this.storeEnvelope() || !this._serialization)
+		) {
+			const data = rawData as KeyvValue<Value>;
+			if (!this._checkExpired || !isDataExpired(data)) {
+				return data;
+			}
+		}
+
+		if (this._checkExpired) {
+			return this.decodeWithExpire<Value>(key, rawData).then(([data]) => data);
+		}
+
+		return this.decode<Value>(rawData);
+	}
+
+	/** Decodes many rows. Envelope objects need no decode. */
+	private async decodeRows<Value>(rows: unknown[]): Promise<Array<KeyvValue<Value> | undefined>> {
+		if (!this._compression && !this._encryption) {
+			let allEnvelopes = true;
+			let anyObject = false;
+			for (const row of rows) {
+				if (row !== undefined && row !== null) {
+					if (typeof row !== "object" || ArrayBuffer.isView(row)) {
+						allEnvelopes = false;
+						break;
+					}
+
+					anyObject = true;
+				}
+			}
+
+			// An object row is an envelope only from an envelope
+			// store, or with serialization off. Other stores keep
+			// the full decode path for object rows.
+			if (allEnvelopes && (!anyObject || this.storeEnvelope() || !this._serialization)) {
+				return rows.map((row) =>
+					row === undefined || row === null ? undefined : (row as KeyvValue<Value>),
+				);
+			}
+		}
+
+		return Promise.all(rows.map(async (row) => this.decode<Value>(row)));
+	}
+
 	/**
 	 * Deserializes raw data from the store, checks for expiry, and deletes expired keys.
 	 * Accepts a single key/value or arrays. Returns an array of decoded KeyvValue objects
@@ -1510,7 +1748,15 @@ export class Keyv<GenericValue = KeyvAny> extends Hookified {
 				continue;
 			}
 
-			const deserialized = await this.decode<Value>(row);
+			// An envelope object from an envelope-capable store needs no decode.
+			const deserialized =
+				typeof row === "object" &&
+				!ArrayBuffer.isView(row) &&
+				!this._compression &&
+				!this._encryption &&
+				(this.storeEnvelope() || !this._serialization)
+					? (row as KeyvValue<Value>)
+					: await this.decode<Value>(row);
 
 			if (deserialized === undefined || deserialized === null) {
 				results.push(undefined);
@@ -1637,12 +1883,19 @@ export class Keyv<GenericValue = KeyvAny> extends Hookified {
 	 * Fires a hook under its new name and also under the deprecated alias (if any),
 	 * so that integrations still subscribing to the old PRE_/POST_ names keep working.
 	 */
-	private async hookWithDeprecated(event: string, ...args: KeyvAnyArray): Promise<void> {
-		await this.hook(event, ...args);
+	private hookWithDeprecated(event: string, arg: KeyvAny): Promise<void> | undefined {
 		const deprecated = deprecatedHookAliases.get(event);
-		if (deprecated && this.getHooks(deprecated)?.length) {
-			await this.hook(deprecated, ...args);
+		const hasDeprecated = deprecated !== undefined && this.getHooks(deprecated)?.length;
+		if (!this.getHooks(event)?.length && !hasDeprecated) {
+			return undefined;
 		}
+
+		return (async () => {
+			await this.hook(event, arg);
+			if (deprecated && hasDeprecated) {
+				await this.hook(deprecated, arg);
+			}
+		})();
 	}
 
 	/**
@@ -1651,6 +1904,10 @@ export class Keyv<GenericValue = KeyvAny> extends Hookified {
 	 * @param {string | string[]} [key] the cache key or keys (emits one event per key)
 	 */
 	private emitTelemetry(event: KeyvEvents, key?: string | string[]): void {
+		if (this.listenerCount(event) === 0) {
+			return;
+		}
+
 		if (key === undefined) {
 			this.emit(event, {
 				event: event.replace("stat:", ""),
@@ -1700,6 +1957,9 @@ export class Keyv<GenericValue = KeyvAny> extends Hookified {
 		} else {
 			this._serialization = options.serialization ?? new KeyvJsonSerializer();
 		}
+
+		this._serializationIsDefault =
+			this._serialization === undefined || this._serialization.constructor === KeyvJsonSerializer;
 	}
 
 	/**

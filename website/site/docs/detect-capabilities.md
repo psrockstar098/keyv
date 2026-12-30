@@ -41,7 +41,7 @@ Methods checked: `get`, `set`, `delete`, `clear`, `has`, `getMany`, `setMany`, `
 
 ## `detectKeyvStorage(obj)`
 
-Returns `{ compatible, store, methods, expires? }`.
+Returns `{ compatible, store, methods, expires?, envelope? }`.
 
 `store` is one of:
 
@@ -78,6 +78,8 @@ class MyAdapter {
 ```
 
 Declaring `expires: true` means you should enforce expiry (native TTL and/or a read-side check). Keyv still double-checks on read when `checkExpired` is `true`. Validate with `@keyv/test-suite` `storageTtlTests`.
+
+An adapter with private, opaque storage can also declare `envelope: true` with `keyvStorageCapability(this, { envelope: true })`. Keyv then passes primitive values as an envelope object, `{ value, expires }`, and skips JSON serialization for them. The adapter must store the typed value, enforce `expires` on each read, and return the envelope object from `get`, `getMany`, and `iterator`. Do not declare it when another client can read the stored form. The embedded BEAT engine in `keyv` declares it.
 
 ## Compression, serialization, encryption
 

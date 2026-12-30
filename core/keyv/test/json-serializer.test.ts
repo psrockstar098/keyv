@@ -199,3 +199,28 @@ describe("Own __proto__ keys", () => {
 		}
 	});
 });
+
+describe("Iterative revive", () => {
+	test("deep nesting parses without a stack overflow", () => {
+		const depth = 20_000;
+		const json = `${'{"a":'.repeat(depth)}":deep"${"}".repeat(depth)}`;
+		let node = jsonSerializer.parse<Record<string, unknown>>(json);
+		for (let i = 0; i < depth - 1; i++) {
+			node = node.a as Record<string, unknown>;
+		}
+
+		expect(node.a).toBe("deep");
+	});
+
+	test("a colon value under an own __proto__ key revives in place", () => {
+		const parsed = jsonSerializer.parse<Record<string, unknown>>('{"__proto__":":hello","safe":1}');
+		expect(Object.getOwnPropertyDescriptor(parsed, "__proto__")?.value).toBe("hello");
+		expect(Object.getPrototypeOf(parsed)).toBe(Object.prototype);
+		expect(parsed.safe).toBe(1);
+	});
+
+	test("an escaped colon string still revives", () => {
+		const parsed = jsonSerializer.parse<{ a: string }>('{"a":"\\u003ahello"}');
+		expect(parsed.a).toBe("hello");
+	});
+});
