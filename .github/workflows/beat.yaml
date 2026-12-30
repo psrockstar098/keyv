@@ -4,10 +4,10 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["storage/beat/**", "core/keyv/**", ".github/workflows/beat.yaml"]
+    paths: ["core/keyv/**", ".github/workflows/beat.yaml"]
   pull_request:
     branches: [main]
-    paths: ["storage/beat/**", "core/keyv/**", ".github/workflows/beat.yaml"]
+    paths: ["core/keyv/**", ".github/workflows/beat.yaml"]
 
 permissions:
   contents: read
@@ -32,8 +32,6 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter keyv build
-      - run: pnpm --filter @keyv/beat build
-      - run: pnpm --filter @keyv/beat test:ci
       - run: pnpm --filter keyv test:ci
 
   bun:
@@ -53,7 +51,7 @@ jobs:
           node-version: "24"
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter keyv build
-      - working-directory: storage/beat
+      - working-directory: core/keyv
         run: bun run vitest run
 
   benchmark:
@@ -74,15 +72,15 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter keyv build
       - name: Benchmark Node (combined, scale 1M, workers)
-        working-directory: storage/beat
+        working-directory: core/keyv
         run: |
           pnpm benchmark 2>&1 | tee benchmark-node.txt
           pnpm benchmark:scale 2>&1 | tee -a benchmark-node.txt
           pnpm benchmark:workers 2>&1 | tee -a benchmark-node.txt
       - name: Benchmark Bun (combined)
-        working-directory: storage/beat
+        working-directory: core/keyv
         run: bun benchmark/combined.ts 2>&1 | tee benchmark-bun.txt
       - uses: actions/upload-artifact@v4
         with:
           name: beat-benchmarks
-          path: storage/beat/benchmark-*.txt
+          path: core/keyv/benchmark-*.txt
