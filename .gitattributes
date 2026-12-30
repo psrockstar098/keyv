@@ -1,0 +1,9 @@
+# Biome formats with LF; force LF on checkout so Windows autocrlf
+# does not turn every source file into a formatter error in CI.
+* text=auto eol=lf
+*.node binary
+*.png binary
+*.jpg binary
+*.ico binary
+*.woff binary
+*.woff2 binary
